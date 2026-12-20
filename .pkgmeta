@@ -1,0 +1,4 @@
+package-as: XiusOneBank
+
+required-dependencies:
+  - xius-core

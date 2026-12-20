@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: |cffFFD100Xius|r One Bank
+## Notes: Unified single-frame bank combining all bank slots and bags with search, bag filtering, sorting, and offline viewing. /xbank
+## Author: Xius
+## Version: 1.0.1
+## IconTexture: Interface\Icons\INV_Box_02
+## Group: XiusCore
+## X-Part-Of: XiusCore
+## Dependencies: XiusCore
+## SavedVariables: XiusOneBankDB
+
+Core.lua
+Data.lua
+UI.lua
+Options.lua

@@ -226,7 +226,20 @@ local function FetchPurchasedTabs(bankTypeEnum)
     return byID
 end
 
+local function IsForeverClient()
+    local core = _G.XiusCore
+    if core and type(core.IsForeverClient) == "function" then
+        return core:IsForeverClient()
+    end
+    local proj = _G.WOW_PROJECT_ID
+    local camelot = _G.WOW_PROJECT_CAMELOT
+    return proj ~= nil and camelot ~= nil and proj == camelot
+end
+
 function Data.HasAccountBank()
+    if IsForeverClient() then
+        return false
+    end
     local enum = Enum and Enum.BagIndex
     if type(enum) ~= "table" then
         return false
@@ -724,7 +737,7 @@ function Data.GetPurchaseInfo(mode)
         end
     end
 
-    if C_Bank and type(C_Bank.CanPurchaseBankTab) == "function" and Enum and Enum.BankType then
+    if not IsForeverClient() and UsesModernBankTabs() and C_Bank and type(C_Bank.CanPurchaseBankTab) == "function" and Enum and Enum.BankType then
         local bankType = (mode == "account") and Enum.BankType.Account or Enum.BankType.Character
         local okCan, canBuy = pcall(C_Bank.CanPurchaseBankTab, bankType)
         if okCan and Fn.Bool(canBuy, false) == true and type(C_Bank.FetchNextPurchasableBankTabData) == "function" then
@@ -758,7 +771,7 @@ function Data.CanDepositReagents()
             return true
         end
     end
-    if C_Bank and type(C_Bank.AutoDepositItemsIntoBank) == "function" and Enum and Enum.BankType then
+    if not IsForeverClient() and UsesModernBankTabs() and C_Bank and type(C_Bank.AutoDepositItemsIntoBank) == "function" and Enum and Enum.BankType then
         return true
     end
     return false
@@ -779,7 +792,7 @@ function Data.DepositReagents(mode)
             return
         end
     end
-    if C_Bank and type(C_Bank.AutoDepositItemsIntoBank) == "function" and Enum and Enum.BankType then
+    if not IsForeverClient() and UsesModernBankTabs() and C_Bank and type(C_Bank.AutoDepositItemsIntoBank) == "function" and Enum and Enum.BankType then
         local bankType = (mode == "account") and Enum.BankType.Account or Enum.BankType.Character
         pcall(C_Bank.AutoDepositItemsIntoBank, bankType)
     end
@@ -793,7 +806,7 @@ function Data.SortBank(mode)
     if not ns.State.bankOpen then
         return
     end
-    if C_Container and type(C_Container.SortBank) == "function" and Enum and Enum.BankType then
+    if not IsForeverClient() and C_Container and type(C_Container.SortBank) == "function" and Enum and Enum.BankType then
         local bankType = (mode == "account") and Enum.BankType.Account or Enum.BankType.Character
         local ok = pcall(C_Container.SortBank, bankType)
         if ok then
@@ -802,7 +815,7 @@ function Data.SortBank(mode)
     end
     if C_Container and type(C_Container.SortBankBags) == "function" then
         pcall(C_Container.SortBankBags)
-        if mode ~= "account" and C_Container.SortReagentBankBags then
+        if not IsForeverClient() and mode ~= "account" and C_Container.SortReagentBankBags then
             pcall(C_Container.SortReagentBankBags)
         end
         return

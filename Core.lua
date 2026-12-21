@@ -51,7 +51,7 @@ ns.Options = Options
 
 Const.ADDON_NAME = addonName
 Const.TITLE = "Xius One Bank"
-Const.VERSION = "1.0.1"
+Const.VERSION = "1.1.0"
 
 Const.DEFAULTS = {
     enabled = true,

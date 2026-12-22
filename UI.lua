@@ -374,6 +374,9 @@ local function SlotOnClick(self, button)
     if not (bagID and slotID) then
         return
     end
+    if InCombatLockdown and InCombatLockdown() then
+        return
+    end
     if button == "RightButton" then
         MarkSlotPending(self)
         UseBankSlot(bagID, slotID)

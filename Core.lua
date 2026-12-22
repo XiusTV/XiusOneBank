@@ -532,13 +532,16 @@ local function BankerInteractionType()
     return (enum and Fn.Num(enum.Banker)) or 8
 end
 
-local EVENTS = {
+local CORE_EVENTS = {
     "ADDON_LOADED",
     "PLAYER_LOGIN",
     "BANKFRAME_OPENED",
     "BANKFRAME_CLOSED",
     "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
     "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
+}
+
+local LIVE_BANK_EVENTS = {
     "BAG_UPDATE",
     "BAG_UPDATE_DELAYED",
     "BAG_UPDATE_COOLDOWN",
@@ -553,8 +556,23 @@ local EVENTS = {
 }
 
 local eventFrame = CreateFrame("Frame")
-for i = 1, #EVENTS do
-    pcall(eventFrame.RegisterEvent, eventFrame, EVENTS[i])
+for i = 1, #CORE_EVENTS do
+    pcall(eventFrame.RegisterEvent, eventFrame, CORE_EVENTS[i])
+end
+
+local liveEventsActive = false
+local function SetLiveBankEvents(active)
+    if liveEventsActive == active then
+        return
+    end
+    liveEventsActive = active
+    for i = 1, #LIVE_BANK_EVENTS do
+        if active then
+            pcall(eventFrame.RegisterEvent, eventFrame, LIVE_BANK_EVENTS[i])
+        else
+            pcall(eventFrame.UnregisterEvent, eventFrame, LIVE_BANK_EVENTS[i])
+        end
+    end
 end
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
@@ -584,21 +602,25 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
         return
     end
     if event == "BANKFRAME_OPENED" then
+        SetLiveBankEvents(true)
         Fn.OpenLiveBank()
         return
     end
     if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
         if Fn.Num(arg1) == BankerInteractionType() and not State.bankOpen then
+            SetLiveBankEvents(true)
             Fn.OpenLiveBank()
         end
         return
     end
     if event == "BANKFRAME_CLOSED" then
+        SetLiveBankEvents(false)
         HandleBankClosed()
         return
     end
     if event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
         if Fn.Num(arg1) == BankerInteractionType() then
+            SetLiveBankEvents(false)
             HandleBankClosed()
         end
         return

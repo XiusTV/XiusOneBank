@@ -68,6 +68,7 @@ local BAG_FAMILIES = {
 }
 
 local itemMetaCache = {}
+local itemMetaCount = 0
 
 function Data.ClearItemCache(itemID)
     itemID = Fn.Num(itemID)
@@ -75,10 +76,18 @@ function Data.ClearItemCache(itemID)
         for k in pairs(itemMetaCache) do
             itemMetaCache[k] = nil
         end
+        itemMetaCount = 0
         return
     end
-    itemMetaCache[itemID] = nil
-    itemMetaCache["id:" .. itemID] = nil
+    local needle = "item:" .. itemID .. ":"
+    for k in pairs(itemMetaCache) do
+        if k == itemID or k == ("id:" .. itemID) or (type(k) == "string" and k:find(needle, 1, true)) then
+            itemMetaCache[k] = nil
+            if itemMetaCount > 0 then
+                itemMetaCount = itemMetaCount - 1
+            end
+        end
+    end
 end
 
 function Data.GetQualityColor(quality)
@@ -187,6 +196,15 @@ function Data.GetItemMeta(link, itemID)
             isEquippable = isEquippable,
             searchText = searchText,
         }
+        if itemMetaCache[key] == nil then
+            itemMetaCount = itemMetaCount + 1
+            if itemMetaCount > 512 then
+                for k in pairs(itemMetaCache) do
+                    itemMetaCache[k] = nil
+                end
+                itemMetaCount = 1
+            end
+        end
         itemMetaCache[key] = meta
         return meta
     end
@@ -345,7 +363,8 @@ function Data.CollectContainers(mode)
             if bagID and not seen[bagID] then
                 local slots = GetSlotCount(bagID)
                 local purchased = (idx <= numPurchased) or (slots > 0)
-                local invSlotID = (C_Container and C_Container.ContainerIDToInventoryID and C_Container.ContainerIDToInventoryID(bagID)) or nil
+                local okInv, rawInv = C_Container and C_Container.ContainerIDToInventoryID and pcall(C_Container.ContainerIDToInventoryID, bagID)
+                local invSlotID = okInv and Fn.Num(rawInv) or nil
                 local bagIcon
                 if invSlotID and GetInventoryItemTexture then
                     local okTex, texVal = pcall(GetInventoryItemTexture, "player", invSlotID)
@@ -357,7 +376,8 @@ function Data.CollectContainers(mode)
                 if not bagIcon and td and td.icon then
                     bagIcon = CleanIcon(td.icon, nil)
                 end
-                local bagLink = invSlotID and GetInventoryItemLink and Fn.Str(GetInventoryItemLink("player", invSlotID)) or nil
+                local okLink, rawLink = invSlotID and GetInventoryItemLink and pcall(GetInventoryItemLink, "player", invSlotID)
+                local bagLink = okLink and Fn.Str(rawLink) or nil
                 local bagName = (bagLink and Data.GetItemMeta(bagLink) and Data.GetItemMeta(bagLink).name) or (td and td.name) or ("Bank Bag " .. idx)
                 local famKey, famName, famColor, free = Data.GetBagFamilyInfo(bagID, "bag")
                 Add({
@@ -429,7 +449,8 @@ function Data.CollectContainers(mode)
             if not seen[bagID] then
                 local slots = GetSlotCount(bagID)
                 local purchased = (idx <= numPurchased) or (slots > 0)
-                local invSlotID = (C_Container and C_Container.ContainerIDToInventoryID and C_Container.ContainerIDToInventoryID(bagID)) or nil
+                local okInv, rawInv = C_Container and C_Container.ContainerIDToInventoryID and pcall(C_Container.ContainerIDToInventoryID, bagID)
+                local invSlotID = okInv and Fn.Num(rawInv) or nil
                 local bagIcon
                 if invSlotID and GetInventoryItemTexture then
                     local okTex, texVal = pcall(GetInventoryItemTexture, "player", invSlotID)
@@ -437,7 +458,8 @@ function Data.CollectContainers(mode)
                         bagIcon = CleanIcon(Fn.Num(texVal) or Fn.Str(texVal), nil)
                     end
                 end
-                local bagLink = invSlotID and GetInventoryItemLink and Fn.Str(GetInventoryItemLink("player", invSlotID)) or nil
+                local okLink, rawLink = invSlotID and GetInventoryItemLink and pcall(GetInventoryItemLink, "player", invSlotID)
+                local bagLink = okLink and Fn.Str(rawLink) or nil
                 local bagName = bagLink and (Data.GetItemMeta(bagLink) and Data.GetItemMeta(bagLink).name) or ("Bank Bag " .. idx)
                 local famKey, famName, famColor, free = Data.GetBagFamilyInfo(bagID, "bag")
                 Add({

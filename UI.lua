@@ -26,6 +26,7 @@ local C_Container = C_Container
 local IsModifiedClick = IsModifiedClick
 local HandleModifiedItemClick = HandleModifiedItemClick
 local PickupInventoryItem = PickupInventoryItem
+local PickupContainerItem = C_Container and C_Container.PickupContainerItem
 local CooldownFrame_Set = CooldownFrame_Set
 local GetCoinTextureString = GetCoinTextureString
 local GetMoney = GetMoney
@@ -261,7 +262,8 @@ local function BeginDrag()
         return
     end
     local db = Fn.DB()
-    local unlocked = (Fn.Core() and Fn.Core().FramesUnlocked and Fn.Core():FramesUnlocked()) or (not db.locked)
+    local core = Fn.Core()
+    local unlocked = (core and core.FramesUnlocked and core:FramesUnlocked()) or (not db.locked)
     if unlocked then
         mainFrame:StartMoving()
     end
@@ -494,6 +496,29 @@ end
 -- Pooled Bag Bar Buttons & Section Headers
 ---------------------------------------------------------------------------
 
+local function CanSwapBankBag(bag)
+    if not bag or bag.kind ~= "bag" or not bag.purchased then
+        return false
+    end
+    if bag.socketBagID and bag.socketSlotID then
+        return true
+    end
+    return bag.invSlotID ~= nil
+end
+
+local function PickupBankBag(bag)
+    if not CanSwapBankBag(bag) then
+        return
+    end
+    if bag.socketBagID and bag.socketSlotID and PickupContainerItem then
+        pcall(PickupContainerItem, bag.socketBagID, bag.socketSlotID)
+        return
+    end
+    if bag.invSlotID and PickupInventoryItem then
+        PickupInventoryItem(bag.invSlotID)
+    end
+end
+
 local function BagBtnOnEnter(self)
     local bag = self.bagData
     if not bag then
@@ -504,14 +529,21 @@ local function BagBtnOnEnter(self)
 
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     if bag.purchased then
-        GameTooltip:SetText(bag.name or "Bank Bag", 1, 0.84, 0.25)
-        if bag.familyName then
-            local fc = bag.familyColor or { 0.7, 0.85, 1.0 }
-            GameTooltip:AddLine(bag.familyName, fc[1], fc[2], fc[3])
+        local usedBagTip = false
+        if bag.socketBagID and bag.socketSlotID and GameTooltip.SetBagItem and not State.offlineMode and State.bankOpen then
+            local okTip, shown = pcall(GameTooltip.SetBagItem, GameTooltip, bag.socketBagID, bag.socketSlotID)
+            usedBagTip = okTip and shown and true or false
+        end
+        if not usedBagTip then
+            GameTooltip:SetText(bag.name or "Bank Bag", 1, 0.84, 0.25)
+            if bag.familyName then
+                local fc = bag.familyColor or { 0.7, 0.85, 1.0 }
+                GameTooltip:AddLine(bag.familyName, fc[1], fc[2], fc[3])
+            end
         end
         GameTooltip:AddLine(format("%d / %d free slots", bag.freeSlots or 0, bag.slots or 0), 0.85, 0.85, 0.90)
         GameTooltip:AddLine("Hover: highlight slots  •  Right-click: show/hide", 0.65, 0.68, 0.75)
-        if bag.kind == "bag" and bag.invSlotID and not State.offlineMode and State.bankOpen then
+        if CanSwapBankBag(bag) and not State.offlineMode and State.bankOpen then
             GameTooltip:AddLine("Left-click: pick up / swap bag", 0.45, 0.85, 0.55)
         end
     else
@@ -542,19 +574,15 @@ local function BagBtnOnClick(self, button)
         Fn.RefreshNow()
         return
     end
-    if button == "LeftButton" and bag.kind == "bag" and bag.invSlotID and State.bankOpen and not State.offlineMode then
-        if PickupInventoryItem then
-            PickupInventoryItem(bag.invSlotID)
-        end
+    if button == "LeftButton" and State.bankOpen and not State.offlineMode then
+        PickupBankBag(bag)
     end
 end
 
 local function BagBtnOnReceiveDrag(self)
     local bag = self.bagData
-    if bag and bag.purchased and bag.kind == "bag" and bag.invSlotID and State.bankOpen and not State.offlineMode then
-        if PickupInventoryItem then
-            PickupInventoryItem(bag.invSlotID)
-        end
+    if State.bankOpen and not State.offlineMode then
+        PickupBankBag(bag)
     end
 end
 
@@ -1341,7 +1369,7 @@ function UI.Refresh(snap)
             bbtn.bagData = bag
             if bag.purchased then
                 local bIcon = bag.icon
-                if bIcon == nil or bIcon == 0 or bIcon == "" then
+                if bIcon == nil or bIcon == 0 or bIcon == "" or bIcon == 134400 then
                     bIcon = PAPERDOLL_BAG
                 end
                 bbtn.icon:SetTexture(bIcon)

@@ -51,7 +51,7 @@ ns.Options = Options
 
 Const.ADDON_NAME = addonName
 Const.TITLE = "Xius One Bank"
-Const.VERSION = "1.1.0"
+Const.VERSION = "1.1.2"
 
 Const.DEFAULTS = {
     enabled = true,
@@ -545,6 +545,7 @@ local LIVE_BANK_EVENTS = {
     "BAG_UPDATE",
     "BAG_UPDATE_DELAYED",
     "BAG_UPDATE_COOLDOWN",
+    "BAG_CONTAINER_UPDATE",
     "ITEM_LOCK_CHANGED",
     "PLAYERBANKSLOTS_CHANGED",
     "PLAYERBANKBAGSLOTS_CHANGED",

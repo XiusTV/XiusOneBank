@@ -28,6 +28,7 @@ local BANK_MAIN_ICON = "Interface\\Icons\\INV_Box_02"
 local REAGENT_ICON = "Interface\\Icons\\INV_Misc_Bag_10_Green"
 local DEFAULT_BAG_ICON = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag"
 local TAB_FALLBACK_ICON = "Interface\\Icons\\INV_Box_01"
+local QUESTION_MARK_ICON = 134400
 
 local QUALITY_NAMES = {
     [0] = "poor junk gray grey",
@@ -212,10 +213,85 @@ function Data.GetItemMeta(link, itemID)
 end
 
 local function CleanIcon(val, fallback)
-    if val == nil or val == 0 or val == "" or val == "0" then
+    if val == nil or val == 0 or val == "" or val == "0" or val == QUESTION_MARK_ICON then
         return fallback
     end
     return val
+end
+
+local function CharacterBankSocketID()
+    local bagEnum = Enum and Enum.BagIndex
+    return (type(bagEnum) == "table" and Fn.Num(bagEnum.Characterbanktab)) or -2
+end
+
+local function FetchBankTabCounts(bankType)
+    local purchased, maxTabs = 0, 0
+    if not (C_Bank and bankType ~= nil) then
+        return purchased, maxTabs
+    end
+    if type(C_Bank.FetchNumPurchasedBankTabs) == "function" then
+        local ok, n = pcall(C_Bank.FetchNumPurchasedBankTabs, bankType)
+        purchased = ok and (Fn.Num(n, 0) or 0) or 0
+    end
+    if type(C_Bank.FetchMaxNumBankTabs) == "function" then
+        local ok, n = pcall(C_Bank.FetchMaxNumBankTabs, bankType)
+        maxTabs = ok and (Fn.Num(n, 0) or 0) or 0
+    end
+    return purchased, maxTabs
+end
+
+-- Forever bank bags sit in sockets (Characterbanktab = -2, slot). Slot 1 is the
+-- bagless base bank; bag buttons start at slot 2, matching Blizzard BankFrame.
+local function ReadBankBagSocket(socketSlot)
+    socketSlot = Fn.Num(socketSlot)
+    if not socketSlot then
+        return nil
+    end
+    local socketBag = CharacterBankSocketID()
+    local icon, link, name, itemID
+
+    if C_Container and type(C_Container.GetContainerItemInfo) == "function" then
+        local ok, raw = pcall(C_Container.GetContainerItemInfo, socketBag, socketSlot)
+        local info = ok and Fn.Table(raw) or nil
+        if info then
+            icon = CleanIcon(Fn.Num(info.iconFileID) or Fn.Str(info.iconFileID), nil)
+            link = Fn.Str(info.hyperlink)
+            name = Fn.Str(info.itemName)
+            itemID = Fn.Num(info.itemID)
+        end
+    end
+    if not link and C_Container and type(C_Container.GetContainerItemLink) == "function" then
+        local okLink, rawLink = pcall(C_Container.GetContainerItemLink, socketBag, socketSlot)
+        link = okLink and Fn.Str(rawLink) or nil
+    end
+    if not itemID and C_Container and type(C_Container.GetContainerItemID) == "function" then
+        local okID, rawID = pcall(C_Container.GetContainerItemID, socketBag, socketSlot)
+        itemID = okID and Fn.Num(rawID) or nil
+    end
+    if link or itemID then
+        local meta = Data.GetItemMeta(link, itemID)
+        if meta then
+            name = name or meta.name
+            icon = icon or CleanIcon(meta.icon, nil)
+        end
+    end
+    if not icon and itemID and C_Item and type(C_Item.GetItemIconByID) == "function" then
+        local okIcon, tex = pcall(C_Item.GetItemIconByID, itemID)
+        if okIcon then
+            icon = CleanIcon(Fn.Num(tex) or Fn.Str(tex), nil)
+        end
+    end
+    if not icon and not link and not name and not itemID then
+        return nil
+    end
+    return {
+        icon = icon,
+        link = link,
+        name = name,
+        itemID = itemID,
+        socketBagID = socketBag,
+        socketSlotID = socketSlot,
+    }
 end
 
 local function FetchPurchasedTabs(bankTypeEnum)
@@ -331,12 +407,17 @@ function Data.CollectContainers(mode)
 
     -- 1. Check CharacterBankTab_1 first (on WoW: Forever, -1 maps to Keyring while CharacterBankTab_1 is the main bank!)
     local charTabType = Enum and Enum.BankType and Enum.BankType.Character
-    local charTabData = FetchPurchasedTabs(charTabType)
     local charTab1 = (type(enum) == "table") and Fn.Num(enum.CharacterBankTab_1) or nil
     local charTab1Slots = charTab1 and GetSlotCount(charTab1) or 0
 
+    local purchasedTabs, maxTabs = FetchBankTabCounts(charTabType)
     local numPurchased = 0
-    if type(_G.GetNumBankSlots) == "function" then
+    if purchasedTabs > 0 then
+        numPurchased = purchasedTabs - 1
+        if numPurchased < 0 then
+            numPurchased = 0
+        end
+    elseif type(_G.GetNumBankSlots) == "function" then
         local ok, np = pcall(_G.GetNumBankSlots)
         numPurchased = ok and (Fn.Num(np, 0) or 0) or 0
     end
@@ -354,31 +435,46 @@ function Data.CollectContainers(mode)
             purchased = true,
         })
 
-        local maxBagSlots = Fn.Num(_G.NUM_BANKBAGSLOTS) or 7
+        local maxBagSlots = (maxTabs > 1) and (maxTabs - 1) or (Fn.Num(_G.NUM_BANKBAGSLOTS) or 7)
         if maxBagSlots < 8 then
             maxBagSlots = 8
         end
         for idx = 1, maxBagSlots do
             local bagID = (type(enum) == "table") and (Fn.Num(enum["CharacterBankTab_" .. (idx + 1)]) or Fn.Num(enum["BankBag_" .. idx])) or nil
+            local socketSlot = idx + 1
             if bagID and not seen[bagID] then
                 local slots = GetSlotCount(bagID)
                 local purchased = (idx <= numPurchased) or (slots > 0)
-                local okInv, rawInv = C_Container and C_Container.ContainerIDToInventoryID and pcall(C_Container.ContainerIDToInventoryID, bagID)
-                local invSlotID = okInv and Fn.Num(rawInv) or nil
-                local bagIcon
-                if invSlotID and GetInventoryItemTexture then
+                local socket = purchased and ReadBankBagSocket(socketSlot) or nil
+                local invSlotID
+                if C_Bank and type(C_Bank.BankBagTypeAndIDToInvSlot) == "function" and charTabType ~= nil then
+                    local okInv, rawInv = pcall(C_Bank.BankBagTypeAndIDToInvSlot, charTabType, socketSlot)
+                    local mapped = okInv and Fn.Num(rawInv) or nil
+                    if mapped then
+                        invSlotID = mapped + 1
+                    end
+                end
+                if not invSlotID and C_Container and type(C_Container.ContainerIDToInventoryID) == "function" then
+                    local okInv, rawInv = pcall(C_Container.ContainerIDToInventoryID, bagID)
+                    invSlotID = okInv and Fn.Num(rawInv) or nil
+                end
+                local bagIcon = socket and socket.icon or nil
+                if not bagIcon and invSlotID and GetInventoryItemTexture then
                     local okTex, texVal = pcall(GetInventoryItemTexture, "player", invSlotID)
                     if okTex then
                         bagIcon = CleanIcon(Fn.Num(texVal) or Fn.Str(texVal), nil)
                     end
                 end
-                local td = charTabData[bagID]
-                if not bagIcon and td and td.icon then
-                    bagIcon = CleanIcon(td.icon, nil)
+                local bagLink = socket and socket.link or nil
+                if not bagLink and invSlotID and GetInventoryItemLink then
+                    local okLink, rawLink = pcall(GetInventoryItemLink, "player", invSlotID)
+                    bagLink = okLink and Fn.Str(rawLink) or nil
                 end
-                local okLink, rawLink = invSlotID and GetInventoryItemLink and pcall(GetInventoryItemLink, "player", invSlotID)
-                local bagLink = okLink and Fn.Str(rawLink) or nil
-                local bagName = (bagLink and Data.GetItemMeta(bagLink) and Data.GetItemMeta(bagLink).name) or (td and td.name) or ("Bank Bag " .. idx)
+                local bagMeta = bagLink and Data.GetItemMeta(bagLink) or nil
+                local bagName = (socket and socket.name)
+                    or (bagMeta and bagMeta.name)
+                    or (purchased and ("Bank Bag " .. idx))
+                    or "Locked Bank Slot"
                 local famKey, famName, famColor, free = Data.GetBagFamilyInfo(bagID, "bag")
                 Add({
                     bagID = bagID,
@@ -386,6 +482,8 @@ function Data.CollectContainers(mode)
                     inBagBar = true,
                     bagIndex = idx,
                     invSlotID = invSlotID,
+                    socketBagID = (socket and socket.socketBagID) or CharacterBankSocketID(),
+                    socketSlotID = socketSlot,
                     bagLink = bagLink,
                     name = bagName,
                     icon = CleanIcon(bagIcon, DEFAULT_BAG_ICON),
@@ -647,6 +745,8 @@ function Data.SaveOfflineCache(charKey, snap)
             name = bag.name,
             icon = bag.icon,
             bagLink = bag.bagLink,
+            socketBagID = bag.socketBagID,
+            socketSlotID = bag.socketSlotID,
             slots = bag.slots,
             freeSlots = bag.freeSlots,
             purchased = bag.purchased,
@@ -709,6 +809,8 @@ function Data.LoadOfflineCache(charKey)
             name = bag.name,
             icon = bag.icon,
             bagLink = bag.bagLink,
+            socketBagID = bag.socketBagID,
+            socketSlotID = bag.socketSlotID,
             slots = bag.slots or 0,
             freeSlots = bag.freeSlots or 0,
             purchased = bag.purchased,
@@ -737,6 +839,30 @@ function Data.GetPurchaseInfo(mode)
     if not ns.State.bankOpen then
         return nil
     end
+    if C_Bank and Enum and Enum.BankType and (IsForeverClient() or UsesModernBankTabs()) then
+        local bankType = (mode == "account") and Enum.BankType.Account or Enum.BankType.Character
+        if type(C_Bank.CanPurchaseBankTab) == "function" then
+            local okCan, canBuy = pcall(C_Bank.CanPurchaseBankTab, bankType)
+            if okCan and Fn.Bool(canBuy, false) == true and type(C_Bank.FetchNextPurchasableBankTabData) == "function" then
+                local okNext, tabData = pcall(C_Bank.FetchNextPurchasableBankTabData, bankType)
+                local td = okNext and Fn.Table(tabData) or nil
+                local cost = td and Fn.Num(td.tabCost)
+                if cost and cost > 0 then
+                    return {
+                        kind = "bankTab",
+                        label = "Buy Bank Slot",
+                        cost = cost,
+                        confirm = function()
+                            if type(C_Bank.PurchaseBankTab) == "function" then
+                                pcall(C_Bank.PurchaseBankTab, bankType)
+                            end
+                        end,
+                    }
+                end
+            end
+        end
+    end
+
     if mode ~= "account" and type(_G.GetNumBankSlots) == "function" then
         local ok, numSlots, full = pcall(_G.GetNumBankSlots)
         local n = ok and Fn.Num(numSlots)
@@ -752,28 +878,6 @@ function Data.GetPurchaseInfo(mode)
                     confirm = function()
                         if type(_G.PurchaseSlot) == "function" then
                             pcall(_G.PurchaseSlot)
-                        end
-                    end,
-                }
-            end
-        end
-    end
-
-    if not IsForeverClient() and UsesModernBankTabs() and C_Bank and type(C_Bank.CanPurchaseBankTab) == "function" and Enum and Enum.BankType then
-        local bankType = (mode == "account") and Enum.BankType.Account or Enum.BankType.Character
-        local okCan, canBuy = pcall(C_Bank.CanPurchaseBankTab, bankType)
-        if okCan and Fn.Bool(canBuy, false) == true and type(C_Bank.FetchNextPurchasableBankTabData) == "function" then
-            local okNext, tabData = pcall(C_Bank.FetchNextPurchasableBankTabData, bankType)
-            local td = okNext and Fn.Table(tabData) or nil
-            local cost = td and Fn.Num(td.tabCost)
-            if cost then
-                return {
-                    kind = "bankTab",
-                    label = "Buy Bank Tab",
-                    cost = cost,
-                    confirm = function()
-                        if type(C_Bank.PurchaseBankTab) == "function" then
-                            pcall(C_Bank.PurchaseBankTab, bankType)
                         end
                     end,
                 }
